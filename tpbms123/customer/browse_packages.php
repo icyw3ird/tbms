@@ -14,7 +14,7 @@ if (!empty($_GET['destination'])) {
 }
 if (!empty($_GET['category'])) {
     $cat_id = (int)$_GET['category'];
-    $where_clauses[] = "category_id = $cat_id";
+    $where_clauses[] = "tp.category_id = $cat_id";
 }
 if (!empty($_GET['max_price'])) {
     $max_price = (float)$_GET['max_price'];
@@ -31,15 +31,31 @@ $sql .= " ORDER BY tp.package_id DESC";
 
 $result = mysqli_query($conn, $sql);
 
+$selected_category = null;
+if (!empty($_GET['category'])) {
+    $selected_id = (int)$_GET['category'];
+    $selected_category = mysqli_fetch_assoc(mysqli_query($conn,
+        "SELECT category_name, image_filename FROM category WHERE category_id=$selected_id"));
+}
+
 include '../includes/header.php';
 ?>
 
-<h2 class="section-title">Browse Travel Packages</h2>
+<div class="page-intro">
+    <p class="eyebrow"><span></span> Nepal travel collection</p>
+    <h1>Browse travel packages</h1>
+    <p>Explore journeys by destination, category or budget.</p>
+</div>
 
+<div class="listing-layout">
+<aside class="listing-sidebar">
+<h2>Filter packages</h2>
 <form method="GET" action="browse_packages.php" class="filter-bar">
-    <input type="text" name="destination" placeholder="Destination" value="<?php echo isset($_GET['destination']) ? htmlspecialchars($_GET['destination']) : ''; ?>">
+    <label for="filter-destination">Destination</label>
+    <input id="filter-destination" type="text" name="destination" placeholder="Destination" value="<?php echo isset($_GET['destination']) ? htmlspecialchars($_GET['destination']) : ''; ?>">
 
-    <select name="category">
+    <label for="filter-category">Category</label>
+    <select id="filter-category" name="category">
         <option value="">All Categories</option>
         <?php while ($cat = mysqli_fetch_assoc($cat_result)): ?>
             <option value="<?php echo $cat['category_id']; ?>" <?php if (isset($_GET['category']) && $_GET['category'] == $cat['category_id']) echo 'selected'; ?>>
@@ -48,26 +64,30 @@ include '../includes/header.php';
         <?php endwhile; ?>
     </select>
 
-    <input type="number" name="max_price" placeholder="Max Price" value="<?php echo isset($_GET['max_price']) ? htmlspecialchars($_GET['max_price']) : ''; ?>">
+    <label for="filter-price">Maximum price</label>
+    <input id="filter-price" type="number" name="max_price" placeholder="Max Price" value="<?php echo isset($_GET['max_price']) ? htmlspecialchars($_GET['max_price']) : ''; ?>">
 
     <button type="submit">Search</button>
 </form>
+</aside>
 
+<div>
+<?php if ($selected_category && !empty($selected_category['image_filename'])): ?>
+    <section class="category-banner">
+        <img src="<?php echo $base; ?>/assets/images/categories/<?php echo rawurlencode($selected_category['image_filename']); ?>" alt="<?php echo htmlspecialchars($selected_category['category_name']); ?>">
+        <h2><?php echo htmlspecialchars($selected_category['category_name']); ?></h2>
+    </section>
+<?php endif; ?>
 <div class="package-grid">
     <?php if (mysqli_num_rows($result) == 0): ?>
         <p>No packages found matching your search.</p>
     <?php endif; ?>
 
     <?php while ($pkg = mysqli_fetch_assoc($result)): ?>
-        <div class="package-card">
-            <h3><?php echo htmlspecialchars($pkg['package_name']); ?></h3>
-            <p class="destination"><?php echo htmlspecialchars($pkg['destination']); ?> - <?php echo htmlspecialchars($pkg['category_name']); ?></p>
-            <p><?php echo htmlspecialchars(substr($pkg['description'], 0, 90)); ?>...</p>
-            <p><?php echo $pkg['duration_days']; ?> days</p>
-            <p class="price">NPR <?php echo number_format($pkg['price']); ?></p>
-            <a href="package_details.php?id=<?php echo $pkg['package_id']; ?>" class="btn-secondary">View Details</a>
-        </div>
+        <?php include __DIR__ . '/../includes/package_card.php'; ?>
     <?php endwhile; ?>
 </div>
+</div>
 
+</div><!-- listing layout -->
 <?php include '../includes/footer.php'; ?>
