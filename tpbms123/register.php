@@ -2,16 +2,28 @@
 session_start();
 include 'includes/db_connect.php';
 
+// Secret token so other websites can't submit this form
+if (empty($_SESSION['csrf'])) {
+    $_SESSION['csrf'] = bin2hex(random_bytes(32));
+}
+function post_value($key) {
+    return isset($_POST[$key]) && is_string($_POST[$key]) ? $_POST[$key] : '';
+}
+
 $error = "";
 $success = "";
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $username = trim($_POST['username']);
-    $password = $_POST['password'];
-    $confirm_password = $_POST['confirm_password'];
-    $name = trim($_POST['name']);
-    $email = trim($_POST['email']);
-    $phone = trim($_POST['phone']);
+    if (!hash_equals($_SESSION['csrf'], post_value('csrf'))) {
+        http_response_code(403);
+        exit('Form expired. Go back, refresh the page and try again.');
+    }
+    $username = trim(post_value('username'));
+    $password = post_value('password');
+    $confirm_password = post_value('confirm_password');
+    $name = trim(post_value('name'));
+    $email = trim(post_value('email'));
+    $phone = trim(post_value('phone'));
 
     // basic validation
     if (empty($username) || empty($password) || empty($name) || empty($email)  || empty($phone)) {
@@ -24,18 +36,21 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $error = "Password should be at least 6 characters.";
     } else {
         // check if username or email already used
-        $check_sql = "SELECT * FROM users WHERE username = '$username' OR email = '$email'";
-        $check_result = mysqli_query($conn, $check_sql);
+        $check = mysqli_prepare($conn, 'SELECT * FROM users WHERE username = ? OR email = ?');
+        mysqli_stmt_bind_param($check, 'ss', $username, $email);
+        mysqli_stmt_execute($check);
+        $check_result = mysqli_stmt_get_result($check);
 
         if (mysqli_num_rows($check_result) > 0) {
             $error = "Username or email already registered.";
         } else {
             $hashed_password = password_hash($password, PASSWORD_DEFAULT);
 
-            $sql = "INSERT INTO users (username, password, name, email, phone, role)
-                    VALUES ('$username', '$hashed_password', '$name', '$email', '$phone', 'customer')";
+            $stmt = mysqli_prepare($conn, "INSERT INTO users (username, password, name, email, phone, role)
+                    VALUES (?, ?, ?, ?, ?, 'customer')");
+            mysqli_stmt_bind_param($stmt, 'sssss', $username, $hashed_password, $name, $email, $phone);
 
-            if (mysqli_query($conn, $sql)) {
+            if (mysqli_stmt_execute($stmt)) {
                 $success = "Registration successful! You can now login.";
             } else {
                 $error = "Something went wrong. Try again.";
@@ -47,6 +62,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 include 'includes/header.php';
 ?>
 
+<div class="account-layout">
+    <div class="account-photo"><img src="<?php echo $base; ?>/assets/images/pokhara.jpg" alt=""><span>Nepal travel collection</span></div>
 <div class="form-box">
     <h2>Create an Account</h2>
 
@@ -58,17 +75,18 @@ include 'includes/header.php';
     <?php endif; ?>
 
     <form method="POST" action="register.php">
+        <input type="hidden" name="csrf" value="<?php echo $_SESSION['csrf']; ?>">
         <label>Full Name</label>
-        <input type="text" name="name" required>
+        <input type="text" name="name" value="<?php echo $success ? '' : htmlspecialchars(post_value('name')); ?>" required>
 
         <label>Username</label>
-        <input type="text" name="username" required>
+        <input type="text" name="username" value="<?php echo $success ? '' : htmlspecialchars(post_value('username')); ?>" required>
 
         <label>Email</label>
-        <input type="email" name="email" required>
+        <input type="email" name="email" value="<?php echo $success ? '' : htmlspecialchars(post_value('email')); ?>" required>
 
         <label>Phone</label>
-        <input type="text" name="phone" required>
+        <input type="text" name="phone" value="<?php echo $success ? '' : htmlspecialchars(post_value('phone')); ?>" required>
 
         <label>Password</label>
         <input type="password" name="password" required>
@@ -81,4 +99,5 @@ include 'includes/header.php';
     <p>Already have an account? <a href="login.php">Login</a></p>
 </div>
 
+</div><!-- account layout -->
 <?php include 'includes/footer.php'; ?>

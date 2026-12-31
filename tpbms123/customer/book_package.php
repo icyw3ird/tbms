@@ -4,6 +4,11 @@ include '../includes/db_connect.php';
 include '../includes/auth_check.php';
 require_login();
 
+// Secret token so other websites can't submit this form
+if (empty($_SESSION['csrf'])) {
+    $_SESSION['csrf'] = bin2hex(random_bytes(32));
+}
+
 if ($_SESSION['role'] != 'customer') {
     echo "Only customers can book packages.";
     exit();
@@ -23,10 +28,21 @@ if (mysqli_num_rows($pkg_result) == 0) {
 }
 $pkg = mysqli_fetch_assoc($pkg_result);
 
+// free or unpriced packages can't be booked, even by typing the URL
+if ((float)$pkg['price'] <= 0) {
+    echo "Booking opens when the price is confirmed.";
+    exit();
+}
+
 $error = "";
 
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    $travel_date = $_POST['travel_date'];
+    if (!isset($_POST['csrf']) || !is_string($_POST['csrf']) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
+        http_response_code(403);
+        exit('Form expired. Go back, refresh the page and try again.');
+    }
+    $travel_date = is_string($_POST['travel_date'] ?? null) ? $_POST['travel_date'] : '';
+    $date = DateTime::createFromFormat('Y-m-d', $travel_date);
     $num_travelers = (int)$_POST['num_travelers'];
     $user_id = $_SESSION['user_id'];
 
@@ -34,6 +50,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     if (empty($travel_date)) {
         $error = "Please select a travel date.";
+    } elseif (!$date || $date->format('Y-m-d') !== $travel_date) {
+        $error = "Please enter a valid travel date.";
     } elseif ($travel_date < $today) {
         $error = "Travel date cannot be in the past.";
     } elseif ($num_travelers < 1) {
@@ -42,10 +60,11 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $total_amount = $pkg['price'] * $num_travelers;
         $booking_date = date("Y-m-d");
 
-        $sql = "INSERT INTO booking (user_id, package_id, booking_date, travel_date, num_travelers, total_amount, status)
-                VALUES ($user_id, $package_id, '$booking_date', '$travel_date', $num_travelers, $total_amount, 'pending')";
+        $stmt = mysqli_prepare($conn, "INSERT INTO booking (user_id, package_id, booking_date, travel_date, num_travelers, total_amount, status)
+                VALUES (?, ?, ?, ?, ?, ?, 'pending')");
+        mysqli_stmt_bind_param($stmt, 'iissid', $user_id, $package_id, $booking_date, $travel_date, $num_travelers, $total_amount);
 
-        if (mysqli_query($conn, $sql)) {
+        if (mysqli_stmt_execute($stmt)) {
             $booking_id = mysqli_insert_id($conn);
             header("Location: payment.php?booking_id=" . $booking_id);
             exit();
@@ -67,6 +86,7 @@ include '../includes/header.php';
     <?php endif; ?>
 
     <form method="POST" action="book_package.php" id="bookingForm">
+        <input type="hidden" name="csrf" value="<?php echo $_SESSION['csrf']; ?>">
         <input type="hidden" name="package_id" value="<?php echo $package_id; ?>">
 
         <label>Travel Date</label>
